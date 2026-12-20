@@ -1,0 +1,162 @@
+# Aurelia Utility Tracker — Netlify version
+
+Stores readings and budgets **online** (Netlify Blobs), so every phone, tablet and
+laptop that signs in sees the same data. The password is checked on the server.
+
+```
+public/index.html                  the dashboard
+netlify/functions/data.mjs         the storage + login API  (/api/data)
+netlify/functions/send-report.mjs  the "Send report" button   (/api/report)
+netlify/functions/daily-report.mjs the daily email, 6:00 PM Philippine time
+netlify/functions/report-pdf.mjs   the "Download PDF" button (/api/report-pdf)
+netlify/functions/ai-run.mjs       starts the AI analysis in the background (/api/ai-run)
+netlify/functions/ai.mjs           lets the page fetch the AI answer (/api/ai)
+netlify/lib/aiCore.mjs             Gemini / Groq calls shared by the two AI functions
+netlify/lib/auth.mjs, report.mjs   shared login check + report/email builder
+netlify/lib/pdf.mjs, fonts.mjs     the PDF report and its (embedded) fonts
+netlify.toml                       tells Netlify where things are
+package.json                       pulls in @netlify/blobs, nodemailer, pdf-lib
+```
+
+## Deploy (about 10 minutes)
+
+### Option A — GitHub (recommended)
+1. Create a **private** GitHub repository and upload everything in this folder
+   (keep the folder structure as-is).
+2. In Netlify: **Add new project → Import an existing project → GitHub**, pick the repo.
+   Leave the build settings alone (`netlify.toml` already sets them).
+3. **Before the first deploy finishes**, open **Project configuration → Environment variables**
+   and add:
+   - Key: `APP_PASSWORD`
+   - Value: the password you want to use
+4. Deploy (or **Deploys → Trigger deploy** if you added the variable afterwards).
+
+### Option B — Netlify CLI
+```
+npm install -g netlify-cli
+netlify login
+netlify init                                  # create/link the site
+netlify env:set APP_PASSWORD "your-password"
+netlify deploy --prod
+```
+
+> Drag-and-drop (Netlify Drop) is fine for plain HTML, but this project has a serverless
+> function with an npm dependency, so use Git or the CLI to be sure the function is built.
+
+## AI analysis and recommendations (free Gemini / Groq)
+
+The **Insights -> AI analysis** tab writes a plain-language **consumption trend** analysis (last 6 months, last 6 weeks,
+last 7 days, budget, water by submeter) followed by **recommendations** tagged High / Medium / Low, and you can ask
+questions such as "why was electricity high on the 9th?". It runs through your Netlify site, so the keys stay private.
+
+1. Get a free key from **Google AI Studio** (https://aistudio.google.com/apikey) and/or **Groq** (https://console.groq.com/keys).
+2. In Netlify -> **Environment variables** add `GEMINI_API_KEY` (main) and/or `GROQ_API_KEY` (used if Gemini fails or is out of free quota).
+   Optional: `GEMINI_MODEL` (default `gemini-flash-latest`) and `GROQ_MODEL` (default `llama-3.3-70b-versatile`). Model names change over time; if one is retired, set the new name here.
+3. Redeploy, sign in, open **Insights -> AI analysis** and click **Analyze this month**.
+
+Only a summary of figures is sent (totals, trends, budgets, meter names), never your password. The answers are AI-written
+from those figures, so check key numbers before acting. The AI runs in a Netlify **background function** (no 10-second limit):
+the page starts it, then checks for the answer every second or two, so a slow answer just takes a little longer.
+It needs the files `netlify/functions/ai-run.mjs`, `netlify/functions/ai.mjs` and `netlify/lib/aiCore.mjs`; after deploying,
+**Functions** should list `ai` and `ai-run` (shown as a background function).
+
+## Water submeters
+Choose **Water** in *Add a reading* and two extra boxes appear: **Submeter name** and **Location**.
+Leave them empty for the main (billed) meter. Names you used before are suggested as you type, and the location
+fills in by itself. Every water reading counts toward the water total, and the water card shows a
+**Water by meter** breakdown (consumption, cost and share per meter) and the PDF's water page has a **Water by meter** table with each submeter's consumption and cost for today, this week and this month.
+Old readings keep working as "Main meter".
+
+## PDF report
+
+A 4-page A4 PDF in the dashboard's brown and tan theme:
+- **Page 1, overview:** month-to-date cost, consumption, budget used and projection for electricity, water and LPG;
+  a today / this week / this month table with total cost; key points; and a 6-month cost trend.
+- **One page each for Electricity, Water and LPG:** **daily** (last 7 days), **weekly** (last 6 weeks, Monday to Sunday,
+  with change vs the previous week) and **monthly** (last 6 months, budget vs actual, over/under).
+  Water also shows billed, residential (deducted) and common-area consumption. Cost is on the billed total.
+- Every number comes from the readings you entered: cost = consumption x rate.
+
+## Email reports with Gmail (button + daily email)
+
+The **✉ Send report** button (next to Lock) emails a summary right away, with a **PDF report attached**.
+The **⬇ Download PDF** button saves the same PDF to your device without sending anything (no Gmail needed). The same report is sent
+automatically every day at **6:00 PM Philippine time**. It covers electricity, water (with the
+residential deduction) and LPG: today's readings, month to date, budget used, month-end
+projection, change vs the same days last month, and alerts.
+
+### Connect your Gmail (about 5 minutes)
+1. Turn on **2-Step Verification** for the Gmail account: https://myaccount.google.com/security
+2. Create an **App password**: https://myaccount.google.com/apppasswords
+   (name it "Aurelia"). Google shows a 16-letter code, so copy it.
+   If that page isn't offered, the account is probably a work/school account, uses only
+   security keys for 2-Step Verification, or has Advanced Protection. Use a personal Gmail
+   instead, or a different mail service.
+3. In Netlify, open **Project configuration → Environment variables** and add:
+
+   | Key | Value |
+   |---|---|
+   | `GMAIL_USER` | the Gmail address that sends the report |
+   | `GMAIL_APP_PASSWORD` | the 16-letter app password (not your normal Gmail password) |
+   | `REPORT_TO` | *(optional)* who receives it; comma-separated for several. Default: `GMAIL_USER` |
+   | `SITE_URL` | *(optional)* your site address, so the email has an "Open the dashboard" link |
+   | `REPORT_TZ` | *(optional)* time zone for "today". Default `Asia/Manila` |
+   | `DAILY_REPORT` | *(optional)* set to `off` to pause the daily email (the button still works) |
+
+4. **Redeploy** (Deploys → Trigger deploy). Variables only apply to new deploys.
+5. Open the site, sign in and click **✉ Send report**. The message says where it went.
+
+### Test the daily email
+Netlify → **Functions → daily-report → Run now**. It sends at most one daily email per day,
+so a second run the same day does nothing. Scheduled functions only run on the **published
+production deploy**, not on deploy previews or branches.
+
+### Change the time
+Edit `schedule` in `netlify/functions/daily-report.mjs`. It is cron in **UTC**
+(`0 10 * * *` = 10:00 UTC = 6:00 PM Philippines). For 7:00 AM Philippines use `0 23 * * *`
+(the 7 AM report then covers the new day, which has no readings yet).
+
+### If it fails
+- "Email isn't set up yet": `GMAIL_USER` or `GMAIL_APP_PASSWORD` is missing, or you haven't redeployed.
+- "Gmail rejected the login": wrong address or app password. Create a new app password.
+- Anything else: **Netlify → Functions → send-report / daily-report → logs**.
+- Never put the app password in the code or in GitHub. Keep it in Netlify's variables only.
+
+## Check it works
+1. Open your `*.netlify.app` address — you should see the lock screen.
+2. Enter the password, add a reading.
+3. Open the same address on your phone (or another browser), sign in, and the reading is there.
+
+If the lock screen says it can't reach the storage service, the function didn't deploy:
+check **Netlify → Functions** for `data`, then redeploy.
+If it says the server isn't set up, `APP_PASSWORD` is missing.
+
+## Good to know
+- **Change the password:** edit `APP_PASSWORD` in Netlify, redeploy. Everyone is signed out.
+- **Sync:** each device refreshes every 30 seconds and whenever you return to the tab.
+- **Staying signed in:** the "Remember me" box keeps a device signed in for 30 days;
+  otherwise it lasts until the tab closes (max 1 day).
+- **Old data on a device:** the first time you sign in on a device that has readings saved from
+  the earlier version, it offers to copy them online. Copying twice never creates duplicates.
+- **Backups:** Netlify stores the data, but nothing exports it automatically.
+- The page tells search engines not to index it.
+
+## Updating a site that is already live
+Reports need the `netlify/` folder, `package.json` and `public/index.html` from this version,
+so upload those (keep the folders), then add the Gmail variables and redeploy.
+Later versions usually change only `public/index.html`. In GitHub, open `public/index.html`,
+click the pencil (Edit), paste the new file's contents (or use **Add file → Upload files**
+and drop the new `index.html` into the `public` folder), then **Commit**. Netlify redeploys on its own.
+
+## Keep the folder structure when uploading to GitHub
+The repo must have `public/`, `netlify/functions/` and `netlify.toml` at the top level.
+Unzip first, then drag the **folders** into GitHub's upload page (not the zip, and not
+individual files), or the build fails with "Deploy directory 'public' does not exist".
+
+## What's in this version
+- Residential water consumption entry per month, deducted from the billed total
+- Dark brown / tan theme with serif headings
+- AI trend analysis and recommendations (Gemini / Groq)
+- PDF report (daily, weekly, monthly) attached to the emails, plus a Download PDF button
+- ✉ Send report button + daily Gmail report (see above)
+- Server-side password (`APP_PASSWORD`), online storage, sync across devices
