@@ -1,0 +1,9 @@
+{
+  "name": "aurelia-utility-tracker",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@netlify/blobs": "latest",
+    "nodemailer": "^10.6.8"
+  }
+}
